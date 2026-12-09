@@ -85,6 +85,9 @@ public static partial class SpeedscopeParser
     /// <param name="limits">Resource limits to enforce, or <c>null</c> to use <see cref="ParseLimits.Default"/>.</param>
     /// <returns>The root <see cref="FlameNode"/> of the aggregated call tree.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="path"/> is null.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="path"/> is empty or whitespace.</exception>
+    /// <exception cref="FileNotFoundException">Thrown when no file exists at <paramref name="path"/>.</exception>
+    /// <exception cref="NotSupportedException">Thrown when the file extension is not <c>.json</c>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when a limit in <paramref name="limits"/> is zero or negative.</exception>
     /// <exception cref="FormatException">Thrown when the document deserializes to null or contains no profiles.</exception>
     /// <exception cref="ParseLimitExceededException">Thrown when the document exceeds a <see cref="ParseLimits"/> limit.</exception>
@@ -101,6 +104,9 @@ public static partial class SpeedscopeParser
     /// <param name="limits">Resource limits to enforce, or <c>null</c> to use <see cref="ParseLimits.Default"/>.</param>
     /// <returns>The root <see cref="FlameNode"/> of the aggregated call tree.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="path"/> is null.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="path"/> is empty or whitespace.</exception>
+    /// <exception cref="FileNotFoundException">Thrown when no file exists at <paramref name="path"/>.</exception>
+    /// <exception cref="NotSupportedException">Thrown when the file extension is not <c>.json</c>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when a limit in <paramref name="limits"/> is zero or negative.</exception>
     /// <exception cref="FormatException">Thrown when the document deserializes to null or contains no profiles.</exception>
     /// <exception cref="ParseLimitExceededException">Thrown when the file exceeds a <see cref="ParseLimits"/> limit.</exception>
@@ -111,10 +117,8 @@ public static partial class SpeedscopeParser
         Action<string>? log = null,
         ParseLimits? limits = null)
     {
-        ArgumentNullException.ThrowIfNull(path);
-
+        ProfileLoader.Validate(path, limits);
         var effective = ResolveLimits(limits);
-        EnforceByteLimit(new FileInfo(path).Length, effective);
 
         using var stream = File.OpenRead(path);
         var file = CheckDocument(JsonSerializer.Deserialize<SpeedscopeFile>(stream, Options), effective);

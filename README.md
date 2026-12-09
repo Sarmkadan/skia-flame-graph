@@ -175,6 +175,10 @@ var limits = new ParseLimits { MaxFileBytes = 64 * 1024 * 1024, MaxStackDepth = 
 var root = SpeedscopeParser.ParseFile(uploadPath, limits: limits);
 ```
 
+Before any bytes are read, `ProfileLoader.Validate` rejects a null or empty path,
+a missing file, a non-`.json` extension (`NotSupportedException`) and a file over
+`MaxFileBytes`. See [docs/ProfileLoader.md](docs/ProfileLoader.md).
+
 ## FlameGraphRenderer
 
 The `FlameGraphRenderer` class is responsible for rendering a call tree as a flame graph using SkiaSharp.
