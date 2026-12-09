@@ -1,5 +1,8 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using SkiaFlameGraph.Core.Models;
 
 namespace SkiaFlameGraph.Core.Parsing;
@@ -83,6 +86,7 @@ public static partial class SpeedscopeParser
     /// <param name="path">The path to the speedscope JSON file.</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> to observe while waiting for the task to complete.</param>
     /// <param name="limits">Resource limits to enforce, or <c>null</c> to use <see cref="ParseLimits.Default"/>.</param>
+    /// <param name="logger">Logger for load and parse events, or <c>null</c> to log nothing.</param>
     /// <returns>The root <see cref="FlameNode"/> of the aggregated call tree.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="path"/> is null.</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="path"/> is empty or whitespace.</exception>
@@ -91,8 +95,12 @@ public static partial class SpeedscopeParser
     /// <exception cref="ArgumentOutOfRangeException">Thrown when a limit in <paramref name="limits"/> is zero or negative.</exception>
     /// <exception cref="FormatException">Thrown when the document deserializes to null or contains no profiles.</exception>
     /// <exception cref="ParseLimitExceededException">Thrown when the document exceeds a <see cref="ParseLimits"/> limit.</exception>
-    public static FlameNode ParseFile(string path, CancellationToken cancellationToken = default, ParseLimits? limits = null)
-        => ParseFile(path, out _, cancellationToken, log: null, limits: limits);
+    public static FlameNode ParseFile(
+        string path,
+        CancellationToken cancellationToken = default,
+        ParseLimits? limits = null,
+        ILogger? logger = null)
+        => ParseFile(path, out _, cancellationToken, log: null, limits: limits, logger: logger);
 
     /// <summary>
     /// Parses a speedscope file from disk, returning diagnostics for non-fatal anomalies.
@@ -102,6 +110,8 @@ public static partial class SpeedscopeParser
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> to observe while waiting for the task to complete.</param>
     /// <param name="log">Optional sink for diagnostic messages.</param>
     /// <param name="limits">Resource limits to enforce, or <c>null</c> to use <see cref="ParseLimits.Default"/>.</param>
+    /// <param name="logger">Logger for load and parse events, or <c>null</c> to log nothing. Accepted files and parse
+    /// results are logged at Information; malformed input is logged at Warning.</param>
     /// <returns>The root <see cref="FlameNode"/> of the aggregated call tree.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="path"/> is null.</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="path"/> is empty or whitespace.</exception>
@@ -115,14 +125,39 @@ public static partial class SpeedscopeParser
         out ParseDiagnostics diagnostics,
         CancellationToken cancellationToken = default,
         Action<string>? log = null,
-        ParseLimits? limits = null)
+        ParseLimits? limits = null,
+        ILogger? logger = null)
     {
-        ProfileLoader.Validate(path, limits);
+        var sink = logger ?? NullLogger.Instance;
+        var started = Stopwatch.GetTimestamp();
+
+        ProfileLoader.Validate(path, limits, sink);
         var effective = ResolveLimits(limits);
 
-        using var stream = File.OpenRead(path);
-        var file = CheckDocument(JsonSerializer.Deserialize<SpeedscopeFile>(stream, Options), effective);
-        return BuildTree(file, out diagnostics, 0, cancellationToken, log, effective);
+        SpeedscopeFile file;
+        try
+        {
+            using var stream = File.OpenRead(path);
+            file = CheckDocument(JsonSerializer.Deserialize<SpeedscopeFile>(stream, Options), effective);
+        }
+        catch (Exception ex) when (ex is JsonException or FormatException)
+        {
+            ProfileLoader.LogMalformedData(sink, path, ex.Message);
+            throw;
+        }
+
+        var root = BuildTree(file, out diagnostics, 0, cancellationToken, log, effective);
+
+        foreach (var warning in diagnostics.Warnings)
+            ProfileLoader.LogMalformedData(sink, path, warning);
+        ProfileLoader.LogParseCompleted(
+            sink,
+            path,
+            file.Profiles[0].Type,
+            file.Shared.Frames.Count,
+            Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+
+        return root;
     }
 
     /// <summary>

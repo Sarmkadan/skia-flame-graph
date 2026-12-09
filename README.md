@@ -179,6 +179,14 @@ Before any bytes are read, `ProfileLoader.Validate` rejects a null or empty path
 a missing file, a non-`.json` extension (`NotSupportedException`) and a file over
 `MaxFileBytes`. See [docs/ProfileLoader.md](docs/ProfileLoader.md).
 
+Pass an `ILogger` (from `Microsoft.Extensions.Logging.Abstractions`) to `ParseFile` to get
+an Information entry for each accepted file and each successful parse, and a Warning entry
+for malformed input. Without a logger, nothing is logged:
+
+```csharp
+var root = SpeedscopeParser.ParseFile(path, logger: loggerFactory.CreateLogger<Program>());
+```
+
 ## FlameGraphRenderer
 
 The `FlameGraphRenderer` class is responsible for rendering a call tree as a flame graph using SkiaSharp.
