@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using SkiaFlameGraph.Core.Models;
 using SkiaSharp;
@@ -65,11 +66,11 @@ public class FlameGraphSvgExporter
         var width = _options.Width;
         var height = CalculateTotalHeight(root);
 
-        sb.AppendLine($"<svg width=\"{width}\" height=\"{height}\" version=\"1.1\" xmlns=\"{SvgNamespace}\">");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"<svg width=\"{width}\" height=\"{height}\" version=\"1.1\" xmlns=\"{SvgNamespace}\">");
         sb.AppendLine("  <style type=\"text/css\"><![CDATA[");
-        sb.AppendLine($"    .frame {{ stroke: {FrameStrokeColor}; stroke-width: {FrameStrokeWidth}; }}");
-        sb.AppendLine($"    .frame:hover {{ stroke-width: {FrameHoverStrokeWidth}; stroke: {FrameHoverStrokeColor}; }}");
-        sb.AppendLine($"    .frame-label {{ font-family: {LabelFontFamily}; font-size: {LabelFontSize}px; fill: {LabelFillColor}; text-shadow: {LabelTextShadow}; }}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"    .frame {{ stroke: {FrameStrokeColor}; stroke-width: {FrameStrokeWidth}; }}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"    .frame:hover {{ stroke-width: {FrameHoverStrokeWidth}; stroke: {FrameHoverStrokeColor}; }}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"    .frame-label {{ font-family: {LabelFontFamily}; font-size: {LabelFontSize}px; fill: {LabelFillColor}; text-shadow: {LabelTextShadow}; }}");
         sb.AppendLine("  ]]></style>");
 
         // Draw frames recursively
@@ -126,15 +127,14 @@ public class FlameGraphSvgExporter
         var color = FramePalette.ForFrame(string.IsNullOrEmpty(node.Name) ? UnnamedFrameLabel : node.Name);
 
         // Draw rectangle
-        var rectX = x; // TODO: Verify frame names and tooltip text are XML-escaped
+        var rectX = x;
         var rectY = y + depth * rowHeight;
         var rectWidth = nodeWidth;
         var rectHeight = rowHeight;
 
-        sb.AppendLine(
-            $"  <rect x=\"{rectX:F1}\" y=\"{rectY:F1}\" width=\"{rectWidth:F1}\" height=\"{rectHeight:F1}\" " +
-            $"fill=\"#{color.Red:X2}{color.Green:X2}{color.Blue:X2}\" class=\"frame\" " +
-            $"data-name=\"{EscapeXml(node.Name)}\" data-value=\"{node.Value}\"/>");
+        sb.Append(CultureInfo.InvariantCulture, $"  <rect x=\"{rectX:F1}\" y=\"{rectY:F1}\" width=\"{rectWidth:F1}\" height=\"{rectHeight:F1}\" ");
+        sb.Append(CultureInfo.InvariantCulture, $"fill=\"#{color.Red:X2}{color.Green:X2}{color.Blue:X2}\" class=\"frame\" ");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"data-name=\"{EscapeXml(node.Name)}\" data-value=\"{node.Value}\"/>");
 
         // Draw label if there's enough space
         if (nodeWidth > LabelMinWidthForDisplay && rowHeight > LabelMinHeightForDisplay)
@@ -143,7 +143,7 @@ public class FlameGraphSvgExporter
             var labelY = rectY + (rowHeight / 2) + LabelPadding;
             var labelText = TruncateLabel(node.Name, (int)(nodeWidth - LabelTruncationOffset));
 
-            sb.AppendLine($"  <text x=\"{labelX:F1}\" y=\"{labelY:F1}\" class=\"frame-label\">{EscapeXml(labelText)}</text>");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"  <text x=\"{labelX:F1}\" y=\"{labelY:F1}\" class=\"frame-label\">{EscapeXml(labelText)}</text>");
         }
 
         // Recursively draw children

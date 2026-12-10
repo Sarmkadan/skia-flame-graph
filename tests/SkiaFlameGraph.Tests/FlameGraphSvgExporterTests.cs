@@ -1,4 +1,7 @@
+using System.Globalization;
 using System.IO;
+using System.Xml;
+using System.Xml.Linq;
 using Xunit;
 using SkiaFlameGraph.Core.Models;
 using SkiaFlameGraph.Core.Rendering;
@@ -404,6 +407,51 @@ public class FlameGraphSvgExporterTests
         Assert.Contains(FlameGraphSvgExporterTestsConstants.SvgTag, content);
 
         File.Delete(tempFile);
+    }
+
+    /// <summary>
+    /// Verifies that RenderToSvg writes numbers with invariant culture when the current culture uses a comma
+    /// as the decimal separator, so attribute values stay valid and the output parses as XML.
+    /// </summary>
+    [Fact]
+    public void RenderToSvg_GermanCulture_WritesInvariantNumbersAndParsesAsXml()
+    {
+        var originalCulture = CultureInfo.CurrentCulture;
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo(FlameGraphSvgExporterTestsConstants.GermanCultureName);
+
+            var exporter = new FlameGraphSvgExporter(_defaultOptions);
+            var root = new FlameNode("root");
+            root.Value = 4;
+
+            var first = root.AddChild("first");
+            first.Value = 1.5;
+
+            var second = root.AddChild("second");
+            second.Value = 0.5;
+
+            exporter.RenderToSvg(root, tempFile);
+
+            var content = File.ReadAllText(tempFile);
+
+            Assert.DoesNotMatch(FlameGraphSvgExporterTestsConstants.CommaDecimalAttributePattern, content);
+            Assert.Contains("data-value=\"1.5\"", content);
+            Assert.Contains("width=\"133.3\"", content);
+
+            using var reader = XmlReader.Create(tempFile, new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Ignore,
+                XmlResolver = null
+            });
+            XDocument.Load(reader);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+            File.Delete(tempFile);
+        }
     }
 
     /// <summary>

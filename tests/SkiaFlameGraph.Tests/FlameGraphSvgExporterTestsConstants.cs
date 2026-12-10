@@ -17,4 +17,6 @@ internal static class FlameGraphSvgExporterTestsConstants
     public const string StyleSection = "<style type=\"text/css\"><![CDATA[";
     public const string FrameLabelStyle = ".frame-label { font-family: Arial, sans-serif; font-size: 11px; fill: #fff; text-shadow: 0 0 2px #000; }";
     public const string DoctypeSvg = "<!DOCTYPE svg";
+    public const string GermanCultureName = "de-DE";
+    public const string CommaDecimalAttributePattern = "=\"\\d+,\\d+\"";
 }
