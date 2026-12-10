@@ -41,6 +41,12 @@ public static partial class SpeedscopeParser
         public int FramesReferencedOutOfRange { get; internal set; }
 
         /// <summary>
+        /// Gets the number of close events whose frame differs from the most recently opened frame.
+        /// The mismatched close still pops the top of the stack.
+        /// </summary>
+        public int MismatchedCloseEvents { get; internal set; }
+
+        /// <summary>
         /// Gets the warnings produced while parsing.
         /// </summary>
         public IReadOnlyList<string> Warnings => _warnings;
@@ -203,7 +209,8 @@ public static partial class SpeedscopeParser
         ParseLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(file);
-        if (profileIndex < 0 || profileIndex >= file.Profiles.Count) throw new ArgumentException("profileIndex out of range");
+        if (profileIndex < 0 || profileIndex >= file.Profiles.Count)
+            throw new ArgumentOutOfRangeException(nameof(profileIndex), profileIndex, "profileIndex is outside the range of profiles in the file.");
 
         var effective = ResolveLimits(limits);
         EnforceDocumentLimits(file, effective);
@@ -228,7 +235,7 @@ public static partial class SpeedscopeParser
         ParseLimits limits)
     {
         var root = new FlameNode(profile.Name ?? "root");
-        var stack = new List<(FlameNode node, double openedAt)>();
+        var stack = new List<(FlameNode node, double openedAt, int frame)>();
         var current = root;
         double lastAt = profile.StartValue;
 
@@ -249,12 +256,16 @@ public static partial class SpeedscopeParser
                 EnforceStackDepth(stack.Count + 1, limits);
                 var frame = FrameAt(frames, ev.Frame, diagnostics, log);
                 current = current.AddChild(frame.Name, frame.File, frame.Line);
-                stack.Add((current, ev.At));
+                stack.Add((current, ev.At, ev.Frame));
             }
             else if (ev.Type == "C")
             {
                 if (stack.Count > 0)
+                {
+                    if (stack[^1].frame != ev.Frame)
+                        diagnostics.MismatchedCloseEvents++;
                     stack.RemoveAt(stack.Count - 1);
+                }
                 else
                 {
                     diagnostics.UnbalancedCloseEventsSkipped++;
@@ -263,6 +274,14 @@ public static partial class SpeedscopeParser
                 current = stack.Count > 0 ? stack[^1].node : root;
             }
         }
+
+        // Attribute the tail between the last event and EndValue to whatever is still on top.
+        var tail = profile.EndValue - lastAt;
+        if (tail > 0)
+            AddValueToPath(current, tail);
+
+        if (stack.Count > 0)
+            diagnostics.Warn($"speedscope: profile ended with {stack.Count} unclosed frame(s)", log);
 
         return root;
     }

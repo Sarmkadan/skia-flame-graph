@@ -1,3 +1,4 @@
+using System;
 using SkiaFlameGraph.Core.Parsing;
 using Xunit;
 
@@ -116,5 +117,122 @@ public class SpeedscopeParserTests : ISpeedscopeParserTests
     {
         const string json = """{ "shared": { "frames": [] }, "profiles": [] }""";
         Assert.ThrowsAny<System.Exception>(() => SpeedscopeParser.Deserialize(json));
+    }
+
+    /// <summary>
+    /// Tests that time between the last event and endValue is attributed when no frame is open.
+    /// The tail has nowhere to go but the synthetic root, so the root's value covers the full profile.
+    /// </summary>
+    [Fact]
+    public void EventedProfile_EndValueBeyondLastEvent_AttributesTailToRoot()
+    {
+        const string json = """
+        {
+          "shared": { "frames": [ { "name": "main" } ] },
+          "profiles": [{
+            "type": "evented", "unit": "milliseconds", "startValue": 0, "endValue": 10,
+            "events": [
+              { "type": "O", "frame": 0, "at": 0 },
+              { "type": "C", "frame": 0, "at": 4 }
+            ]
+          }]
+        }
+        """;
+
+        var root = SpeedscopeParser.BuildTree(SpeedscopeParser.Deserialize(json));
+
+        Assert.Equal(10, root.Value);
+        Assert.Equal(4, Assert.Single(root.Children).Value);
+    }
+
+    /// <summary>
+    /// Tests that time between the last event and endValue is attributed to the frame still open at the end.
+    /// </summary>
+    [Fact]
+    public void EventedProfile_UnclosedFrame_AttributesTailToOpenFrame()
+    {
+        const string json = """
+        {
+          "shared": { "frames": [ { "name": "main" }, { "name": "work" } ] },
+          "profiles": [{
+            "type": "evented", "unit": "milliseconds", "startValue": 0, "endValue": 10,
+            "events": [
+              { "type": "O", "frame": 0, "at": 0 },
+              { "type": "O", "frame": 1, "at": 2 },
+              { "type": "C", "frame": 1, "at": 5 }
+            ]
+          }]
+        }
+        """;
+
+        var root = SpeedscopeParser.BuildTree(SpeedscopeParser.Deserialize(json), out _);
+        var main = Assert.Single(root.Children);
+        var work = Assert.Single(main.Children);
+
+        Assert.Equal(10, main.Value);  // 2 self + 3 in work + 5 tail
+        Assert.Equal(3, work.Value);   // 5 - 2
+    }
+
+    /// <summary>
+    /// Tests that a profile ending with open frames records one warning naming the unclosed count.
+    /// </summary>
+    [Fact]
+    public void EventedProfile_UnclosedFrames_RecordsWarning()
+    {
+        const string json = """
+        {
+          "shared": { "frames": [ { "name": "main" } ] },
+          "profiles": [{
+            "type": "evented", "unit": "milliseconds", "startValue": 0, "endValue": 10,
+            "events": [ { "type": "O", "frame": 0, "at": 0 } ]
+          }]
+        }
+        """;
+
+        SpeedscopeParser.BuildTree(SpeedscopeParser.Deserialize(json), out var diagnostics);
+
+        var warning = Assert.Single(diagnostics.Warnings);
+        Assert.Contains("1 unclosed frame(s)", warning);
+    }
+
+    /// <summary>
+    /// Tests that a close event whose frame differs from the top of the stack is counted as a mismatch,
+    /// while still popping the top frame.
+    /// </summary>
+    [Fact]
+    public void EventedProfile_MismatchedClose_IsCounted()
+    {
+        const string json = """
+        {
+          "shared": { "frames": [ { "name": "a" }, { "name": "b" } ] },
+          "profiles": [{
+            "type": "evented", "unit": "milliseconds", "startValue": 0, "endValue": 3,
+            "events": [
+              { "type": "O", "frame": 0, "at": 0 },
+              { "type": "O", "frame": 1, "at": 1 },
+              { "type": "C", "frame": 1, "at": 2 },
+              { "type": "C", "frame": 1, "at": 3 }
+            ]
+          }]
+        }
+        """;
+
+        SpeedscopeParser.BuildTree(SpeedscopeParser.Deserialize(json), out var diagnostics);
+
+        Assert.Equal(1, diagnostics.MismatchedCloseEvents);
+        Assert.Empty(diagnostics.Warnings);
+    }
+
+    /// <summary>
+    /// Tests that a negative profile index is reported as an ArgumentOutOfRangeException naming the parameter.
+    /// </summary>
+    [Fact]
+    public void BuildTree_NegativeProfileIndex_ThrowsArgumentOutOfRange()
+    {
+        var file = SpeedscopeParser.Deserialize(SampledJson);
+
+        var ex = Assert.Throws<ArgumentOutOfRangeException>(() => SpeedscopeParser.BuildTree(file, profileIndex: -1));
+
+        Assert.Equal("profileIndex", ex.ParamName);
     }
 }
