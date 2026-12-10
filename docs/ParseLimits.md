@@ -43,6 +43,7 @@ The limits used when no explicit `ParseLimits` is supplied.
 | `SpeedscopeParser.BuildTree(SpeedscopeFile, int, CancellationToken, ParseLimits? limits = null)` | `MaxFrames`, `MaxEvents`, `MaxStackDepth` |
 | `SpeedscopeParser.BuildTree(SpeedscopeFile, out ParseDiagnostics, int, CancellationToken, Action<string>?, ParseLimits? limits = null)` | `MaxFrames`, `MaxEvents`, `MaxStackDepth` |
 | `SpeedscopeParser.BuildTreeWithWarnings(SpeedscopeFile, int, ParseLimits? limits = null)` | `MaxFrames`, `MaxEvents`, `MaxStackDepth` |
+| `CollapsedStacksParser.ParseFile(string path, ParseLimits? limits, CancellationToken)` | `MaxFileBytes`, `MaxStackDepth` |
 
 `MaxStackDepth` is enforced while the tree is built, so `Deserialize` accepts a
 document with deeper stacks and the error is raised by the tree-building call.

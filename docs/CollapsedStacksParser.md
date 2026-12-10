@@ -52,6 +52,28 @@ public static FlameNode ParseFile(string path, CancellationToken cancellationTok
 - `ArgumentNullException`: If `path` is null
 - `FileNotFoundException`: If the file does not exist
 
+### `ParseFile(string path, ParseLimits? limits, CancellationToken cancellationToken = default)`
+
+Parses a collapsed stacks file from disk while enforcing `ParseLimits`. The file length is checked against `MaxFileBytes` before it is opened, and the file is then streamed line by line with `File.ReadLines`, so only one line is held in memory at a time. A line with more frames than `MaxStackDepth` fails the whole parse.
+
+```csharp
+public static FlameNode ParseFile(string path, ParseLimits? limits, CancellationToken cancellationToken = default)
+```
+
+**Parameters:**
+- `path`: Path to the collapsed stacks file
+- `limits`: Limits to enforce, or `null` to use `ParseLimits.Default`
+- `cancellationToken`: Optional token to monitor for cancellation requests
+
+**Returns:**
+- A `FlameNode` tree with "root" as the root node containing all stacks
+
+**Exceptions:**
+- `ArgumentNullException`: If `path` is null
+- `ArgumentOutOfRangeException`: If a limit in `limits` is zero or negative
+- `FileNotFoundException`: If the file does not exist
+- `ParseLimitExceededException`: If the file is larger than `MaxFileBytes`, or a line has more frames than `MaxStackDepth`
+
 ### `Parse(IEnumerable<string> lines, CancellationToken cancellationToken = default)`
 
 Parses collapsed stacks from an enumerable of lines (e.g., from a string array or stream reader).
@@ -62,6 +84,25 @@ public static FlameNode Parse(IEnumerable<string> lines, CancellationToken cance
 
 **Parameters:**
 - `lines`: Lines of text in Brendan Gregg collapsed stack format
+- `cancellationToken`: Optional token to monitor for cancellation requests
+
+**Returns:**
+- A `FlameNode` tree with "root" as the root node containing all stacks
+
+**Exceptions:**
+- `ArgumentNullException`: If `lines` is null
+
+### `Parse(IEnumerable<string> lines, out int skippedLines, CancellationToken cancellationToken = default)`
+
+Parses collapsed stacks from an enumerable of lines and reports how many lines were ignored.
+
+```csharp
+public static FlameNode Parse(IEnumerable<string> lines, out int skippedLines, CancellationToken cancellationToken = default)
+```
+
+**Parameters:**
+- `lines`: Lines of text in Brendan Gregg collapsed stack format
+- `skippedLines`: Receives the number of non-blank lines that were ignored as malformed (no frames, no count, or a count that is not a finite positive number). Blank lines are not counted. Zero when every non-blank line was used.
 - `cancellationToken`: Optional token to monitor for cancellation requests
 
 **Returns:**
@@ -113,7 +154,7 @@ The parser is resilient to malformed input:
 - **Lines without count**: Skipped (no space found)
 - **Invalid count** (non-numeric, NaN/Infinity, ≤0): Skipped
 - **Lines with no frames**: Skipped
-- **Exceptions during line parsing**: Individual malformed lines are skipped, processing continues
+- **Limit violations** (`ParseFile` with `ParseLimits` only): a file over `MaxFileBytes` or a line over `MaxStackDepth` throws `ParseLimitExceededException` instead of being skipped
 
 ## Usage Examples
 
@@ -189,7 +230,7 @@ File.WriteAllText("flamegraph.svg", svg);
 - **Empty input**: Results in root node with no children and zero value
 - **Single frame lines**: Creates a direct child of root with the frame name and count
 - **Duplicate frames in stack**: Handled normally (each frame position is distinct)
-- **Very deep stacks**: Limited only by available memory
+- **Very deep stacks**: Unlimited through `Parse` and `ParseFile(path)`; capped by `MaxStackDepth` through `ParseFile(path, limits)`
 - **Special characters in frames**: Semicolons and spaces in frame names must be escaped in the source data (parser treats them as delimiters)
 - **Very large counts**: Uses double precision for count values
 

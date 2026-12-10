@@ -247,4 +247,78 @@ public class CollapsedStacksParserTests : ICollapsedStacksParserTests
         Assert.Equal("b", b.Name);
         Assert.Equal(2, b.Value);
     }
+
+    /// <summary>
+    /// Verifies that <see cref="CollapsedStacksParser.Parse(IEnumerable{string}, out int, CancellationToken)"/> reports
+    /// the two malformed lines ("bad" and "neg -1") as skipped, while blank lines are not counted and valid lines still contribute.
+    /// </summary>
+    [Fact]
+    public void Parse_MixedValidAndInvalidLines_ReportsSkippedCount()
+    {
+        var lines = new[]
+        {
+            "a;b 2",
+            "bad",
+            "",
+            "neg -1",
+            "a;c 3"
+        };
+
+        var root = CollapsedStacksParser.Parse(lines, out var skipped);
+
+        Assert.Equal(2, skipped);
+        Assert.Equal(5, root.Value);
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="CollapsedStacksParser.ParseFile(string, ParseLimits?, CancellationToken)"/> rejects a file
+    /// larger than <see cref="ParseLimits.MaxFileBytes"/> with a <see cref="ParseLimitExceededException"/> naming that limit.
+    /// </summary>
+    [Fact]
+    public void ParseFile_FileAboveMaxFileBytes_ThrowsParseLimitExceededException()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "a;b 1\n");
+            var size = new FileInfo(path).Length;
+            var limits = new ParseLimits { MaxFileBytes = size - 1 };
+
+            var ex = Assert.Throws<ParseLimitExceededException>(() => CollapsedStacksParser.ParseFile(path, limits));
+
+            Assert.Equal(nameof(ParseLimits.MaxFileBytes), ex.LimitName);
+            Assert.Equal(size - 1, ex.Limit);
+            Assert.Equal(size, ex.Actual);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="CollapsedStacksParser.ParseFile(string, ParseLimits?, CancellationToken)"/> rejects a line
+    /// with more frames than <see cref="ParseLimits.MaxStackDepth"/> with a <see cref="ParseLimitExceededException"/>,
+    /// rather than skipping it as malformed.
+    /// </summary>
+    [Fact]
+    public void ParseFile_StackDeeperThanMaxStackDepth_ThrowsParseLimitExceededException()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "a;b;c;d 1\n");
+            var limits = new ParseLimits { MaxStackDepth = 3 };
+
+            var ex = Assert.Throws<ParseLimitExceededException>(() => CollapsedStacksParser.ParseFile(path, limits));
+
+            Assert.Equal(nameof(ParseLimits.MaxStackDepth), ex.LimitName);
+            Assert.Equal(3, ex.Limit);
+            Assert.Equal(4, ex.Actual);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

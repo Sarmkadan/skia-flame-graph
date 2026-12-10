@@ -28,8 +28,42 @@ public static class CollapsedStacksParser
             throw new FileNotFoundException("Collapsed stacks file not found.", path);
         }
 
-        var lines = File.ReadAllLines(path);
-        return Parse(lines, cancellationToken);
+        return ParseCore(File.ReadLines(path), limits: null, out _, cancellationToken);
+    }
+
+    /// <summary>
+    /// Parses a collapsed stacks file into a flame graph tree, enforcing <see cref="ParseLimits"/>.
+    /// The file is streamed line by line, so only one line is held in memory at a time.
+    /// </summary>
+    /// <param name="path">Path to the collapsed stacks file.</param>
+    /// <param name="limits">Resource limits to enforce, or <see langword="null"/> to use <see cref="ParseLimits.Default"/>.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>A FlameNode tree with "root" as the root node.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="path"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when a limit in <paramref name="limits"/> is zero or negative.</exception>
+    /// <exception cref="FileNotFoundException">Thrown when no file exists at <paramref name="path"/>.</exception>
+    /// <exception cref="ParseLimitExceededException">Thrown when the file is larger than <see cref="ParseLimits.MaxFileBytes"/>
+    /// or a line has more frames than <see cref="ParseLimits.MaxStackDepth"/>.</exception>
+    public static FlameNode ParseFile(string path, ParseLimits? limits, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var effective = limits ?? ParseLimits.Default;
+        effective.Validate();
+
+        if (!File.Exists(path))
+        {
+            throw new FileNotFoundException("Collapsed stacks file not found.", path);
+        }
+
+        var length = new FileInfo(path).Length;
+        if (length > effective.MaxFileBytes)
+        {
+            throw new ParseLimitExceededException(nameof(ParseLimits.MaxFileBytes), effective.MaxFileBytes, length);
+        }
+
+        return ParseCore(File.ReadLines(path), effective, out _, cancellationToken);
     }
 
     /// <summary>
@@ -39,10 +73,32 @@ public static class CollapsedStacksParser
     /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>A FlameNode tree with "root" as the root node.</returns>
     public static FlameNode Parse(IEnumerable<string> lines, CancellationToken cancellationToken = default)
+        => Parse(lines, out _, cancellationToken);
+
+    /// <summary>
+    /// Parses collapsed stacks from an enumerable of lines and reports how many lines were skipped.
+    /// </summary>
+    /// <param name="lines">Lines of text in Brendan Gregg collapsed stack format.</param>
+    /// <param name="skippedLines">Receives the number of non-blank lines that were ignored because they had no frames,
+    /// no count, or a count that was not a finite positive number. Blank lines are not counted. Zero when every line was used.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>A FlameNode tree with "root" as the root node.</returns>
+    public static FlameNode Parse(IEnumerable<string> lines, out int skippedLines, CancellationToken cancellationToken = default)
+        => ParseCore(lines, limits: null, out skippedLines, cancellationToken);
+
+    /// <summary>
+    /// Builds the tree from <paramref name="lines"/>, applying the stack depth limit when <paramref name="limits"/> is not null.
+    /// </summary>
+    private static FlameNode ParseCore(
+        IEnumerable<string> lines,
+        ParseLimits? limits,
+        out int skippedLines,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(lines);
 
         var root = new FlameNode("root");
+        skippedLines = 0;
 
         foreach (var line in lines)
         {
@@ -53,18 +109,18 @@ public static class CollapsedStacksParser
                 continue; // Skip blank lines
             }
 
-            try
+            if (!TryParseLine(line, out var frames, out var count))
             {
-                if (TryParseLine(line, out var frames, out var count))
-                {
-                    AddStack(root, frames, count);
-                }
-            }
-            catch
-            {
-                // Skip malformed lines
+                skippedLines++;
                 continue;
             }
+
+            if (limits is not null && frames.Count > limits.MaxStackDepth)
+            {
+                throw new ParseLimitExceededException(nameof(ParseLimits.MaxStackDepth), limits.MaxStackDepth, frames.Count);
+            }
+
+            AddStack(root, frames, count);
         }
 
         return root;
