@@ -69,20 +69,19 @@ public sealed class FlameGraphRenderer : BaseFlameNodeRenderer, IFlameGraphRende
         var canvas = surface.Canvas;
         canvas.Clear(_options.Background);
 
-        SKTypeface? typeface = null;
+        SKTypeface? loadedTypeface = null;
         if (!string.IsNullOrWhiteSpace(_options.FontFile) && File.Exists(_options.FontFile))
         {
-            typeface = SKTypeface.FromFile(_options.FontFile);
+            loadedTypeface = SKTypeface.FromFile(_options.FontFile);
         }
         else if (!string.IsNullOrWhiteSpace(_options.FontFamily))
         {
-            typeface = SKTypeface.FromFamilyName(_options.FontFamily);
+            loadedTypeface = SKTypeface.FromFamilyName(_options.FontFamily);
         }
 
-        if (typeface == null)
-        {
-            typeface = SKTypeface.Default;
-        }
+        // SKTypeface.Default is shared process-wide, so only dispose a typeface this call created.
+        using var ownedTypeface = ReferenceEquals(loadedTypeface, SKTypeface.Default) ? null : loadedTypeface;
+        var typeface = loadedTypeface ?? SKTypeface.Default;
 
         using var font = new SKFont(typeface, _options.FontSize);
         using var stroke = new SKPaint
@@ -126,10 +125,12 @@ public sealed class FlameGraphRenderer : BaseFlameNodeRenderer, IFlameGraphRende
         // and render a single aggregated elided sliver instead
         if (node.Children.Count > 0 && !_options.ShouldRenderSubtree(width))
         {
-            // Render a single aggregated sliver representing all culled children
-            if (_options.ShouldRenderFrame(width))
+            // Render a single aggregated sliver representing all culled children, in the row where they would be drawn
+            // (depth + 1). It is skipped when that row does not exist, so it never overlaps the parent's row.
+            var childDepth = node.Depth + 1;
+            if (childDepth < rows && _options.ShouldRenderFrame(width))
             {
-                var rectElided = GetRowRect(node.Depth, x, width, rows);
+                var rectElided = GetRowRect(childDepth, x, width, rows);
                 var elidedFillColor = FramePalette.ForFrame(ElidedFrameLabel, _options.HighlightPattern);
                 var elidedFill = GetPaintForColor(elidedFillColor);
                 canvas.DrawRect(rectElided, elidedFill);

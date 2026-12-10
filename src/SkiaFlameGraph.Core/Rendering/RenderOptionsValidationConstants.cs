@@ -51,6 +51,11 @@ internal static class RenderOptionsValidationConstants
     public const string FontFamilyMustBeNonEmpty = "FontFamily must be non-empty when specified, but was '{0}'.";
 
     /// <summary>
+    /// Error message used when <c>RenderOptions.FontFile</c> is set to a non-blank path that does not exist. The <c>{0}</c> placeholder receives the rejected path.
+    /// </summary>
+    public const string FontFileMustExist = "FontFile must refer to an existing file, but was '{0}'.";
+
+    /// <summary>
     /// Error message used when <c>RenderOptions.HighlightPattern</c> is non-empty but not a valid regular expression. The <c>{0}</c> placeholder receives the rejected pattern.
     /// </summary>
     public const string HighlightPatternMustBeValidRegex = "HighlightPattern must be a valid regular expression, but was invalid: {0}";

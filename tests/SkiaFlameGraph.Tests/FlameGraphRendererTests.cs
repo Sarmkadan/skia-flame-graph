@@ -270,5 +270,86 @@ namespace SkiaFlameGraph.Tests
             // Assert
             Assert.NotNull(renderer);
         }
+
+        /// <summary>
+        /// Verifies that when a parent's children are culled, the elided sliver is drawn in the row below the parent (depth + 1), not over the parent.
+        /// </summary>
+        [Fact]
+        public void Render_ChildrenCulled_DrawsElidedSliverOnChildRow()
+        {
+            // Arrange
+            var background = new RenderOptions().Background;
+
+            // Act
+            using var image = RenderWithCulledChildren();
+            using var bitmap = SKBitmap.FromImage(image);
+
+            // Assert: row depth 2 (y = 0..19) sits under the parent's column and must show the sliver, not the background.
+            Assert.NotEqual(background, bitmap.GetPixel(ParentSampleX, ChildRowSampleY));
+        }
+
+        /// <summary>
+        /// Verifies that the parent's row keeps its palette colour when its children are culled, because the sliver is no longer drawn over it.
+        /// </summary>
+        [Fact]
+        public void Render_ChildrenCulled_ParentRowKeepsPaletteColour()
+        {
+            // Arrange
+            var expected = FramePalette.ForFrame("parent", null);
+
+            // Act
+            using var image = RenderWithCulledChildren();
+            using var bitmap = SKBitmap.FromImage(image);
+
+            // Assert
+            Assert.Equal(expected, bitmap.GetPixel(ParentSampleX, ParentRowSampleY));
+        }
+
+        /// <summary>
+        /// Verifies that a FontFile set to a path that does not exist is reported by validation, so it is no longer ignored silently.
+        /// </summary>
+        [Fact]
+        public void Constructor_WithMissingFontFile_ThrowsValidationException()
+        {
+            // Arrange
+            var options = new RenderOptions { FontFile = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".ttf") };
+
+            // Act & Assert
+            var exception = Assert.Throws<ArgumentException>(() => new FlameGraphRenderer(options));
+            Assert.Contains("FontFile must refer to an existing file", exception.Message);
+        }
+
+        /// <summary>
+        /// Renders a tree whose "parent" frame (40px wide) falls below MinSubtreeWidthPx (100px), so its "hidden" child is culled.
+        /// The image is 400px wide with no padding and 20px rows, so the parent occupies row 1 (y 20..39) and the child row is row 2 (y 0..19).
+        /// </summary>
+        /// <returns>The rendered image. The caller must dispose it.</returns>
+        private static SKImage RenderWithCulledChildren()
+        {
+            var options = new RenderOptions
+            {
+                Width = 400,
+                Padding = 0f,
+                RowHeight = 20f,
+                MinLabelWidth = 10000f,
+                MinSubtreeWidthPx = 100f,
+            };
+
+            var root = new FlameNode("root");
+            root.Value = 100;
+
+            var parent = root.AddChild("parent");
+            parent.Value = 10;
+
+            var hidden = parent.AddChild("hidden");
+            hidden.Value = 5;
+
+            using var renderer = new FlameGraphRenderer(options);
+            return renderer.Render(root);
+        }
+
+        private const int ParentSampleX = 20;
+        private const int ParentRowSampleY = 30;
+        private const int ChildRowSampleY = 10;
     }
 }

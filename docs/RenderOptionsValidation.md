@@ -70,7 +70,11 @@ Rules are listed in the order they are checked. Error messages use the invariant
 - **Rule:** `FontFamily` is optional. `null` is accepted. When a value is set, it must not be empty or whitespace-only.
 - **Error:** `FontFamily must be non-empty when specified, but was '{0}'.`
 
-### 9. HighlightPattern
+### 9. FontFile
+- **Rule:** `FontFile` is optional. `null`, empty, or whitespace-only values are skipped. Otherwise the path must refer to an existing file, checked with `File.Exists`.
+- **Error:** `FontFile must refer to an existing file, but was '{0}'.`
+
+### 10. HighlightPattern
 - **Rule:** `HighlightPattern` is optional. `null` or an empty string skips the check. Otherwise the value must be accepted by the .NET `Regex` constructor with default options.
 - **Error:** `HighlightPattern must be a valid regular expression, but was invalid: {0}`
 - **Note:** Only the pattern's syntax is checked. Matching behaviour is not validated.
