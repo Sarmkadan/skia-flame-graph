@@ -1,4 +1,6 @@
 using System;
+using System.Text.RegularExpressions;
+using System.Threading;
 using SkiaSharp;
 
 namespace SkiaFlameGraph.Core.Rendering;
@@ -17,6 +19,17 @@ public static class FramePalette
     private const byte HighlightColorBlue = 0x35;
     /// <summary>Gets the colour used to highlight matching frames.</summary>
     public static SKColor HighlightColor { get; } = new(HighlightColorRed, HighlightColorGreen, HighlightColorBlue); // Vibrant orange
+
+    /// <summary>Upper bound on a single highlight regex match, so hostile patterns cannot stall rendering.</summary>
+    private static readonly TimeSpan HighlightMatchTimeout = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>Single-entry cache of the most recently compiled highlight pattern.</summary>
+    private static HighlightRegexEntry? _highlightCache;
+
+    /// <summary>A compiled highlight pattern together with the source text it was built from.</summary>
+    /// <param name="Pattern">The regular expression source text.</param>
+    /// <param name="Regex">The compiled regex for <paramref name="Pattern"/>.</param>
+    private sealed record HighlightRegexEntry(string Pattern, Regex Regex);
 
     /// <summary>
     /// Returns a deterministic colour for the given frame name.
@@ -43,21 +56,57 @@ public static class FramePalette
     /// </summary>
     /// <param name="name">The frame name to check.</param>
     /// <param name="highlightPattern">
-    /// The regex pattern to match against; <c>null</c> or empty means no highlighting.
+    /// The regex pattern to match against; <c>null</c> or empty means no highlighting. Each match attempt
+    /// is limited to 100 ms; a pattern that times out on <paramref name="name"/> is treated as not matching.
     /// </param>
-    /// <returns>The colour to use for the frame.</returns>
-    /// <exception cref="ArgumentException">Thrown when <paramref name="name"/> is <c>null</c> or empty.</exception>
+    /// <returns>The highlight colour on a match, otherwise the colour from <see cref="ForFrame(string)"/>.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="name"/> is <c>null</c> or empty, or when <paramref name="highlightPattern"/> is not a valid regular expression.</exception>
     public static SKColor ForFrame(string name, string? highlightPattern)
     {
         ThrowIfNameInvalid(name);
 
-        if (!string.IsNullOrEmpty(highlightPattern) &&
-            System.Text.RegularExpressions.Regex.IsMatch(name, highlightPattern))
+        if (!string.IsNullOrEmpty(highlightPattern) && IsHighlighted(name, highlightPattern))
         {
             return HighlightColor;
         }
 
         return ForFrame(name);
+    }
+
+    /// <summary>
+    /// Checks whether <paramref name="name"/> matches <paramref name="pattern"/> within the match timeout.
+    /// </summary>
+    /// <param name="name">The frame name to check.</param>
+    /// <param name="pattern">A non-empty regular expression.</param>
+    /// <returns><c>true</c> if the pattern matches; <c>false</c> if it does not match or the match timed out.</returns>
+    private static bool IsHighlighted(string name, string pattern)
+    {
+        try
+        {
+            return GetHighlightRegex(pattern).IsMatch(name);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Returns the compiled regex for <paramref name="pattern"/>, reusing the last one when the pattern is unchanged.
+    /// </summary>
+    /// <param name="pattern">A non-empty regular expression.</param>
+    /// <returns>A culture-invariant regex with a <see cref="HighlightMatchTimeout"/> match timeout.</returns>
+    private static Regex GetHighlightRegex(string pattern)
+    {
+        var cached = Volatile.Read(ref _highlightCache);
+        if (cached is not null && cached.Pattern == pattern)
+        {
+            return cached.Regex;
+        }
+
+        var entry = new HighlightRegexEntry(pattern, new Regex(pattern, RegexOptions.CultureInvariant, HighlightMatchTimeout));
+        Volatile.Write(ref _highlightCache, entry);
+        return entry.Regex;
     }
 
     /// <summary>

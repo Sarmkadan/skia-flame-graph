@@ -41,6 +41,37 @@ public sealed class FramePaletteTests : IFramePaletteTests
     }
 
     /// <summary>
+    /// Verifies that a catastrophically backtracking highlight pattern on a very long frame name times out
+    /// quickly and falls back to the normal palette colour instead of hanging.
+    /// </summary>
+    [Fact]
+    public void ForFrame_WithHighlightPattern_ReturnsNormalColor_WhenPatternTimesOut()
+    {
+        var name = new string('a', FramePaletteTestsConstants.LongNameLength) + "!";
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+
+        var colour = FramePalette.ForFrame(name, FramePaletteTestsConstants.EvilPattern);
+
+        stopwatch.Stop();
+        Assert.Equal(FramePalette.ForFrame(name), colour);
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(FramePaletteTestsConstants.MaxEvilPatternSeconds),
+            $"Highlight matching took {stopwatch.Elapsed.TotalSeconds:F2} s");
+    }
+
+    /// <summary>
+    /// Verifies that a highlight pattern still returns the highlight colour for a matching long frame name.
+    /// </summary>
+    [Fact]
+    public void ForFrame_WithHighlightPattern_ReturnsHighlightColor_WhenMatchedOnLongName()
+    {
+        var name = new string('a', FramePaletteTestsConstants.LongNameLength);
+
+        var colour = FramePalette.ForFrame(name, "^a+$");
+
+        Assert.Equal(FramePalette.HighlightColor, colour);
+    }
+
+    /// <summary>
     /// Verifies that <see cref="FramePalette.ForFrame(string)"/> and <see cref="FramePalette.ForFrame(string, string)"/> throw <see cref="ArgumentException"/> when the frame name is null or empty.
     /// </summary>
     [Fact]
