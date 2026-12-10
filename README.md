@@ -617,7 +617,7 @@ The `Percent` of each `HotFunction` is calculated against the report's `TotalSel
 | `void Export(FlameNode root, TextWriter writer)` | Instance wrapper around `ExportToWriter`. |
 | `string ExportToString(FlameNode root)` | Instance method that returns the collapsed stacks text. |
 
-Frame names are sanitized so each line stays parseable: `;`, `\n`, `\r` and space are replaced with `_`. Values are written as plain numbers, so `2.5` stays `2.5`.
+Frame names are sanitized so each line stays parseable: `;`, `\n`, `\r` and tab are replaced with `_`. Spaces are kept, because the parser reads the count after the last space. Values are written as plain numbers, so `2.5` stays `2.5`.
 
 Example usage:
 
@@ -645,14 +645,13 @@ the exporter writes:
 
 ```text
 root;main;ProcessRequest;ParseJson 42
-root;main;Startup;My_Func 2.5
+root;main;Startup;My Func 2.5
 ```
 
 > **Note:** The export is not a lossless round trip yet. The parsers put every stack under a synthetic
 > node named `root`, and the exporter writes that node as the first frame. Each line therefore starts with
-> `root;`, and parsing the output again adds another `root;` to every stack. Names containing spaces also
-> come back with underscores. Remove the leading `root;` from each line if the output must match the
-> original frames.
+> `root;`, and parsing the output again adds another `root;` to every stack. Remove the leading `root;`
+> from each line if the output must match the original frames.
 
 ## FlameNode
 

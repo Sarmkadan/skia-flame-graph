@@ -105,9 +105,12 @@ public sealed class CollapsedStacksExporter
         var baseFull = Path.GetFullPath(baseDirectory);
         var targetFull = Path.GetFullPath(Path.Combine(baseFull, filePath));
 
-        // Ensure the target path starts with the base directory path (case‑insensitive on Windows).
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (!targetFull.StartsWith(baseFull, comparison))
+        // Compare path components rather than string prefixes, so a sibling such as "/srv/out-evil" is not
+        // treated as inside "/srv/out". The base directory itself is rejected because it is not a file.
+        var relative = Path.GetRelativePath(baseFull, targetFull);
+        if (relative == "." || Path.IsPathRooted(relative) || relative == ".." ||
+            relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+            relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal))
             throw new ArgumentException($"The resolved path '{targetFull}' escapes the base directory '{baseFull}'.", nameof(filePath));
 
         // Ensure the directory exists.
@@ -148,7 +151,8 @@ public sealed class CollapsedStacksExporter
 
     /// <summary>
     /// Sanitizes a frame name by replacing characters that would corrupt the collapsed‑stacks format
-    /// (semicolon, newline, carriage‑return, and space) with an underscore.
+    /// (semicolon, newline, carriage‑return, and tab) with an underscore. Spaces are kept: the parser reads
+    /// the count after the last whitespace, so a space inside a frame name is safe.
     /// </summary>
     /// <param name="name">The original frame name.</param>
     /// <returns>The sanitized frame name.</returns>
@@ -156,5 +160,5 @@ public sealed class CollapsedStacksExporter
         name.Replace(';', '_')
             .Replace('\n', '_')
             .Replace('\r', '_')
-            .Replace(' ', '_');
+            .Replace('\t', '_');
 }
