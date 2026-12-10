@@ -112,34 +112,55 @@ public static class ChromeTraceParser
     /// Builds the call tree for a single thread under <paramref name="threadNode"/> by processing
     /// complete (<c>X</c>) events and begin/end (<c>B</c>/<c>E</c>) pairs.
     /// </summary>
-    /// <param name="events">Events for a single thread. Sorted by timestamp in place.</param>
+    /// <param name="events">Events for a single thread. Not modified.</param>
     /// <param name="threadNode">The node that receives the top-level frames of this thread.</param>
     private static void BuildThreadTree(List<ChromeTraceEvent> events, FlameNode threadNode)
     {
-        // Sort events by timestamp
-        events.Sort((a, b) => a.Ts.CompareTo(b.Ts));
+        // Order by timestamp. At equal timestamps, E events come first so a frame closes before a new one opens
+        // at the same instant; then longer complete events come first so parents precede their children.
+        // OrderBy is stable, so events with identical keys keep their input order.
+        var ordered = events
+            .OrderBy(e => e.Ts)
+            .ThenBy(e => e.Ph == PhaseEnd ? 0 : 1)
+            .ThenByDescending(e => e.Dur ?? 0)
+            .ToList();
 
-        // Open frames, each with the timestamp it began at so an E event can derive its duration
-        var stack = new Stack<(FlameNode Node, double StartTs)>();
-        stack.Push((threadNode, 0));
+        // Open frames: start timestamp, end timestamp, and whether it is a B frame awaiting its E.
+        // X frames end at Ts + Dur and are closed by containment; B frames have no known end until their E event.
+        var stack = new Stack<(FlameNode Node, double StartTs, double EndTs, bool IsBegin)>();
+        stack.Push((threadNode, 0, double.PositiveInfinity, false));
 
-        foreach (var ev in events)
+        foreach (var ev in ordered)
         {
+            // Close complete frames that have ended by the time this event starts
+            while (stack.Count > 1 && !stack.Peek().IsBegin && stack.Peek().EndTs <= ev.Ts)
+            {
+                stack.Pop();
+            }
+
             switch (ev.Ph)
             {
                 case PhaseComplete:
-                    // A complete event is self-contained: attribute its duration and leave the stack untouched
+                    // The event nests under the innermost open frame and stays open so later events inside it become its children
+                    var dur = ev.Dur ?? 0;
                     var completeNode = stack.Peek().Node.AddChild(ev.Name ?? UnknownName, ev.File, ev.Line);
-                    completeNode.Value += ev.Dur ?? 0;
+                    completeNode.Value += dur;
+                    stack.Push((completeNode, ev.Ts, ev.Ts + dur, false));
                     break;
 
                 case PhaseBegin:
                     var beginNode = stack.Peek().Node.AddChild(ev.Name ?? UnknownName, ev.File, ev.Line);
-                    stack.Push((beginNode, ev.Ts));
+                    stack.Push((beginNode, ev.Ts, double.PositiveInfinity, true));
                     break;
 
-                case PhaseEnd when stack.Count > 1:
-                    var (endNode, startTs) = stack.Pop();
+                case PhaseEnd when stack.Any(f => f.IsBegin):
+                    // Complete frames still open inside this B frame are implicitly closed by its E
+                    while (!stack.Peek().IsBegin)
+                    {
+                        stack.Pop();
+                    }
+
+                    var (endNode, startTs, _, _) = stack.Pop();
                     endNode.Value += ev.Ts - startTs;
                     break;
 

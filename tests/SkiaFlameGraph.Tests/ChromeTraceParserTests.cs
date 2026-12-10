@@ -169,4 +169,139 @@ public class ChromeTraceParserTests : IChromeTraceParserTests
         const string nullJson = "null";
         Assert.ThrowsAny<System.Exception>(() => ChromeTraceParser.Deserialize(nullJson));
     }
+
+    /// <summary>
+    /// Tests that a complete event contained in another complete event becomes its child.
+    /// </summary>
+    [Fact]
+    public void CompleteEvent_NestedInCompleteEvent_BecomesChild()
+    {
+        const string json = """
+        [
+          { "name": "outer", "ph": "X", "ts": 0, "dur": 100, "tid": 1 },
+          { "name": "inner", "ph": "X", "ts": 10, "dur": 30, "tid": 1 }
+        ]
+        """;
+
+        var root = ChromeTraceParser.BuildTree(ChromeTraceParser.Deserialize(json));
+        var threadNode = Assert.Single(root.Children);
+        Assert.Equal(100, threadNode.Value);
+
+        var outer = Assert.Single(threadNode.Children);
+        Assert.Equal("outer", outer.Name);
+        Assert.Equal(100, outer.Value);
+
+        var inner = Assert.Single(outer.Children);
+        Assert.Equal("inner", inner.Name);
+        Assert.Equal(30, inner.Value);
+        Assert.Empty(inner.Children);
+    }
+
+    /// <summary>
+    /// Tests that sibling complete events inside one parent are both attached to that parent.
+    /// </summary>
+    [Fact]
+    public void SiblingCompleteEvents_InsideParent_AreChildrenOfParent()
+    {
+        const string json = """
+        [
+          { "name": "outer", "ph": "X", "ts": 0, "dur": 100, "tid": 1 },
+          { "name": "a", "ph": "X", "ts": 10, "dur": 20, "tid": 1 },
+          { "name": "b", "ph": "X", "ts": 40, "dur": 20, "tid": 1 }
+        ]
+        """;
+
+        var root = ChromeTraceParser.BuildTree(ChromeTraceParser.Deserialize(json));
+        var threadNode = Assert.Single(root.Children);
+        Assert.Equal(100, threadNode.Value);
+
+        var outer = Assert.Single(threadNode.Children);
+        Assert.Equal(2, outer.Children.Count);
+        Assert.Equal("a", outer.Children[0].Name);
+        Assert.Equal(20, outer.Children[0].Value);
+        Assert.Equal("b", outer.Children[1].Name);
+        Assert.Equal(20, outer.Children[1].Value);
+    }
+
+    /// <summary>
+    /// Tests that a complete event inside a begin/end pair becomes a child of the begin frame.
+    /// </summary>
+    [Fact]
+    public void CompleteEvent_NestedInBeginEndPair_BecomesChildOfBeginFrame()
+    {
+        const string json = """
+        [
+          { "name": "main", "ph": "B", "ts": 0, "tid": 1 },
+          { "name": "work", "ph": "X", "ts": 10, "dur": 20, "tid": 1 },
+          { "name": "main", "ph": "E", "ts": 40, "tid": 1 }
+        ]
+        """;
+
+        var root = ChromeTraceParser.BuildTree(ChromeTraceParser.Deserialize(json));
+        var threadNode = Assert.Single(root.Children);
+        Assert.Equal(40, threadNode.Value);
+
+        var main = Assert.Single(threadNode.Children);
+        Assert.Equal(40, main.Value);
+
+        var work = Assert.Single(main.Children);
+        Assert.Equal("work", work.Name);
+        Assert.Equal(20, work.Value);
+    }
+
+    /// <summary>
+    /// Tests that when parent and child complete events start at the same timestamp, the longer parent is ordered first
+    /// regardless of input order.
+    /// </summary>
+    [Fact]
+    public void CompleteEvents_WithIdenticalStart_LongerParentComesFirst()
+    {
+        const string json = """
+        [
+          { "name": "inner", "ph": "X", "ts": 0, "dur": 50, "tid": 1 },
+          { "name": "outer", "ph": "X", "ts": 0, "dur": 100, "tid": 1 }
+        ]
+        """;
+
+        var root = ChromeTraceParser.BuildTree(ChromeTraceParser.Deserialize(json));
+        var threadNode = Assert.Single(root.Children);
+        Assert.Equal(100, threadNode.Value);
+
+        var outer = Assert.Single(threadNode.Children);
+        Assert.Equal("outer", outer.Name);
+        Assert.Equal(100, outer.Value);
+
+        var inner = Assert.Single(outer.Children);
+        Assert.Equal("inner", inner.Name);
+        Assert.Equal(50, inner.Value);
+    }
+
+    /// <summary>
+    /// Tests that an end event at the same timestamp as a following complete event closes its frame first,
+    /// so the complete event becomes a sibling rather than a child.
+    /// </summary>
+    [Fact]
+    public void EndEvent_AtSameTimestampAsCompleteEvent_ClosesFrameFirst()
+    {
+        const string json = """
+        [
+          { "name": "main", "ph": "B", "ts": 0, "tid": 1 },
+          { "name": "next", "ph": "X", "ts": 40, "dur": 10, "tid": 1 },
+          { "name": "main", "ph": "E", "ts": 40, "tid": 1 }
+        ]
+        """;
+
+        var root = ChromeTraceParser.BuildTree(ChromeTraceParser.Deserialize(json));
+        var threadNode = Assert.Single(root.Children);
+        Assert.Equal(2, threadNode.Children.Count);
+
+        var main = threadNode.Children[0];
+        Assert.Equal("main", main.Name);
+        Assert.Equal(40, main.Value);
+        Assert.Empty(main.Children);
+
+        var next = threadNode.Children[1];
+        Assert.Equal("next", next.Name);
+        Assert.Equal(10, next.Value);
+    }
 }
