@@ -39,17 +39,24 @@ public static class FlameDiff
 
     private static void DiffChildren(IReadOnlyList<FlameNode> baselineChildren, IReadOnlyList<FlameNode> currentChildren, FlameNode deltaParent)
     {
-        // Use a dictionary for efficient lookup by name
-        var baselineDict = new Dictionary<string, FlameNode>();
+        // Use a dictionary for efficient lookup by frame identity
+        var baselineDict = new Dictionary<(string Name, string? File, int? Line), FlameNode>();
         foreach (var child in baselineChildren)
         {
-            baselineDict[child.Name] = child;
+            baselineDict[(child.Name, child.File, child.Line)] = child;
         }
 
-        // Process current children - match by name
+        // Frame identities present in the current tree, used to find baseline-only children
+        var currentKeys = new HashSet<(string Name, string? File, int? Line)>();
+        foreach (var child in currentChildren)
+        {
+            currentKeys.Add((child.Name, child.File, child.Line));
+        }
+
+        // Process current children - match by frame identity
         foreach (var currentChild in currentChildren)
         {
-            if (baselineDict.TryGetValue(currentChild.Name, out var baselineChild))
+            if (baselineDict.TryGetValue((currentChild.Name, currentChild.File, currentChild.Line), out var baselineChild))
             {
                 // Both trees have this child - compute delta
                 var deltaChild = new FlameNode(currentChild.Name)
@@ -79,14 +86,14 @@ public static class FlameDiff
                 deltaParent.Children.Add(deltaChild);
 
                 // Include its children as-is
-                CopySubtree(currentChild, deltaChild);
+                CopySubtree(currentChild, deltaChild, negate: false);
             }
         }
 
         // Process children that only exist in baseline tree
         foreach (var baselineChild in baselineChildren)
         {
-            if (!baselineDict.ContainsKey(baselineChild.Name))
+            if (!currentKeys.Contains((baselineChild.Name, baselineChild.File, baselineChild.Line)))
             {
                 // Child only exists in baseline tree - include with negative value
                 var deltaChild = new FlameNode(baselineChild.Name)
@@ -99,13 +106,13 @@ public static class FlameDiff
 
                 deltaParent.Children.Add(deltaChild);
 
-                // Include its children as-is
-                CopySubtree(baselineChild, deltaChild);
+                // Include its descendants, negated to stay consistent with the negated parent
+                CopySubtree(baselineChild, deltaChild, negate: true);
             }
         }
     }
 
-    private static void CopySubtree(FlameNode source, FlameNode target)
+    private static void CopySubtree(FlameNode source, FlameNode target, bool negate)
     {
         foreach (var child in source.Children)
         {
@@ -114,12 +121,12 @@ public static class FlameDiff
                 File = child.File,
                 Line = child.Line,
                 Depth = child.Depth,
-                Value = child.Value,
+                Value = negate ? -child.Value : child.Value,
                 Parent = target
             };
             target.Children.Add(childCopy);
 
-            CopySubtree(child, childCopy);
+            CopySubtree(child, childCopy, negate);
         }
     }
 }
