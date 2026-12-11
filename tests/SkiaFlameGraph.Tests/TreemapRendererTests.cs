@@ -337,5 +337,190 @@ namespace SkiaFlameGraph.Tests
             Assert.Equal(800, image1.Width);
             Assert.Equal(1200, image2.Width);
         }
+
+        [Fact]
+        public void Render_WithoutHeight_UsesSixtyTwoPercentOfWidth()
+        {
+            // Arrange
+            var root = new FlameNode("root");
+            root.Value = 100;
+            var expectedHeight = (int)Math.Round(_defaultOptions.Width * 0.62);
+
+            // Act
+            using var image = _renderer.Render(root);
+
+            // Assert
+            Assert.Equal(expectedHeight, image.Height);
+        }
+
+        [Fact]
+        public void Render_WithTwentyLevelChain_CellAtDepthCapIsFilledWithSingleColour()
+        {
+            // Arrange: each level holds a single child, so every cell fills its parent.
+            // Layout depth is level index + 1; the node at depth 12 (level11) is drawn as one
+            // cell and its descendants (levels 12+) are never drawn separately.
+            var root = new FlameNode("root");
+            root.Value = 100;
+            var current = root;
+            for (var i = 0; i < 20; i++)
+            {
+                var child = current.AddChild($"level{i}");
+                child.Value = 10;
+                current = child;
+            }
+            var expected = FramePalette.ForFrame("level11");
+
+            // Act
+            using var image = _renderer.Render(root);
+            using var bitmap = SKBitmap.FromImage(image);
+
+            // Assert: points well away from the top-left label all lie inside the depth-12 cell
+            var samples = new[] { (800, 496), (700, 400), (900, 600), (800, 300), (600, 700) };
+            foreach (var (x, y) in samples)
+            {
+                Assert.Equal(expected, bitmap.GetPixel(x, y));
+            }
+        }
+
+        [Fact]
+        public void Render_WithZeroValueRootAndZeroValueChild_RendersBackground()
+        {
+            // Arrange
+            var root = new FlameNode("root");
+            root.Value = 0;
+            var child = root.AddChild("zero");
+            child.Value = 0;
+
+            // Act
+            using var image = _renderer.Render(root);
+            using var bitmap = SKBitmap.FromImage(image);
+
+            // Assert
+            Assert.Equal(_defaultOptions.Background, bitmap.GetPixel(0, 0));
+            Assert.Equal(_defaultOptions.Background, bitmap.GetPixel(800, 496));
+            Assert.Equal(_defaultOptions.Background, bitmap.GetPixel(image.Width - 1, image.Height - 1));
+        }
+
+        [Fact]
+        public void Render_WithOnlyZeroValueChildren_RendersBackgroundWithoutThrowing()
+        {
+            // Arrange: the root has value, but all of its children are zero, so there is nothing to pack
+            var root = new FlameNode("root");
+            root.Value = 100;
+            root.AddChild("zeroA").Value = 0;
+            root.AddChild("zeroB").Value = 0;
+
+            // Act
+            using var image = _renderer.Render(root);
+            using var bitmap = SKBitmap.FromImage(image);
+
+            // Assert
+            Assert.Equal(_defaultOptions.Background, bitmap.GetPixel(0, 0));
+            Assert.Equal(_defaultOptions.Background, bitmap.GetPixel(800, 496));
+            Assert.Equal(_defaultOptions.Background, bitmap.GetPixel(image.Width - 1, image.Height - 1));
+        }
+
+        [Fact(Skip = "Reveals a bug: a root with Value 0 and no children is treated as a leaf and fills the whole " +
+                     "drawing area with its palette colour instead of leaving the background visible.")]
+        public void Render_WithZeroValueLeafRoot_RendersBackground()
+        {
+            // Arrange
+            var root = new FlameNode("root");
+            root.Value = 0;
+
+            // Act
+            using var image = _renderer.Render(root);
+            using var bitmap = SKBitmap.FromImage(image);
+
+            // Assert
+            Assert.Equal(_defaultOptions.Background, bitmap.GetPixel(800, 496));
+        }
+
+        [Fact]
+        public void Render_ChildValueExceedingParent_DoesNotPaintOutsideParentRect()
+        {
+            // Arrange: "C" (5000) sits under "A" (50), far larger than its parent. Layout of the root
+            // depends only on sibling values, so the exceeding tree must match the consistent one pixel for pixel.
+            using var exceeding = _renderer.Render(BuildOverflowTree(childValue: 5000));
+            using var consistent = _renderer.Render(BuildOverflowTree(childValue: 50));
+            using var exceedingBitmap = SKBitmap.FromImage(exceeding);
+            using var consistentBitmap = SKBitmap.FromImage(consistent);
+
+            // Act & Assert
+            Assert.Equal(consistent.Width, exceeding.Width);
+            Assert.Equal(consistent.Height, exceeding.Height);
+
+            var sawChildColour = false;
+            for (var y = 0; y < exceeding.Height; y += 8)
+            {
+                for (var x = 0; x < exceeding.Width; x += 8)
+                {
+                    var actual = exceedingBitmap.GetPixel(x, y);
+                    Assert.Equal(consistentBitmap.GetPixel(x, y), actual);
+                    if (actual == FramePalette.ForFrame("C"))
+                        sawChildColour = true;
+                }
+            }
+
+            // Precondition: the child really was painted, so the comparison is meaningful
+            Assert.True(sawChildColour);
+        }
+
+        [Fact]
+        public void Render_TopLeftCell_UsesPaletteColourOfLargestChild()
+        {
+            // Arrange: the smaller child is added first, so the largest must be sorted to the front
+            var root = new FlameNode("root");
+            root.Value = 100;
+            root.AddChild("tiny").Value = 10;
+            root.AddChild("big").Value = 90;
+            Assert.NotEqual(FramePalette.ForFrame("big"), FramePalette.ForFrame("tiny"));
+
+            // Act
+            using var image = _renderer.Render(root);
+            using var bitmap = SKBitmap.FromImage(image);
+
+            // Assert: the first cell starts at Padding + 1 (after deflation); this pixel sits inside it,
+            // clear of the background-coloured border and the label text
+            var inset = (int)_defaultOptions.Padding + 2;
+            Assert.Equal(FramePalette.ForFrame("big"), bitmap.GetPixel(inset, inset));
+        }
+
+        [Fact]
+        public void Render_CellTooNarrowForLabel_LeavesCellFilledWithoutText()
+        {
+            // Arrange: a 28px-wide cell after deflation is below the 34px label threshold
+            const string name = "a-frame-name-too-long-to-fit";
+            var root = new FlameNode("root");
+            root.Value = 100;
+            root.AddChild(name).Value = 100;
+            var fill = FramePalette.ForFrame(name);
+            var narrowOptions = new RenderOptions { Width = 30, Padding = 0, TextColor = new SKColor(0xff, 0xff, 0x00) };
+
+            // Act
+            using var narrow = new TreemapRenderer(narrowOptions).Render(root);
+            using var narrowBitmap = SKBitmap.FromImage(narrow);
+
+            // Assert: every interior pixel of the cell is the fill colour, so no text was drawn
+            for (var y = 2; y < narrow.Height - 2; y++)
+            {
+                for (var x = 2; x < narrow.Width - 2; x++)
+                {
+                    Assert.Equal(fill, narrowBitmap.GetPixel(x, y));
+                }
+            }
+        }
+
+        private static FlameNode BuildOverflowTree(double childValue)
+        {
+            var root = new FlameNode("root");
+            root.Value = 100;
+            var parent = root.AddChild("A");
+            parent.Value = 50;
+            var child = parent.AddChild("C");
+            child.Value = childValue;
+            root.AddChild("B").Value = 50;
+            return root;
+        }
     }
 }
