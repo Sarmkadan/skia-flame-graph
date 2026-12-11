@@ -195,26 +195,32 @@ public sealed class FlameGraphRenderer : BaseFlameNodeRenderer, IFlameGraphRende
         }
         else
         {
+            // Keep as many characters as fit, split between the start and the end of the name so that
+            // both the namespace/prefix and the method/suffix stay visible; the middle is replaced by the ellipsis.
             var low = 1;
             var high = text.Length - 1;
-            var bestLength = 0;
+            var bestKept = 0;
 
             while (low <= high)
             {
-                var middle = low + (high - low) / 2;
-                var candidate = text[..middle] + Ellipsis;
+                var kept = low + (high - low) / 2;
+                var head = (kept + 1) / 2;
+                var tail = kept - head;
+                var candidate = text[..head] + Ellipsis + text[(text.Length - tail)..];
                 if (font.MeasureText(candidate) <= maxWidth)
                 {
-                    bestLength = middle;
-                    low = middle + 1;
+                    bestKept = kept;
+                    low = kept + 1;
                 }
                 else
                 {
-                    high = middle - 1;
+                    high = kept - 1;
                 }
             }
 
-            result = bestLength > 0 ? text[..bestLength] + Ellipsis : string.Empty;
+            result = bestKept > 0
+                ? text[..((bestKept + 1) / 2)] + Ellipsis + text[(text.Length - bestKept / 2)..]
+                : string.Empty;
         }
 
         _labelCache[cacheKey] = result;
